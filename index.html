@@ -1647,8 +1647,9 @@ const TURN_DURATION_MS = 30000; // 30 Sekunden pro Zug
       const renderTick = () => {
         const curG = roomState?.game;
         const curDeadline = isAuthority() ? curG?.turnDeadline : clientTurnDeadline;
-        if (!roomState || roomState.status !== 'playing' || !curG || curG.phase === 'showdown' || !curDeadline) {
+if (!roomState || roomState.status !== 'playing' || !curG || curG.phase === 'showdown' || !curDeadline) {
           pill.classList.add('hidden');
+          pill.classList.remove('inline-flex');
           wrap.classList.add('hidden');
           if (turnUiInterval) { clearInterval(turnUiInterval); turnUiInterval = null; }
           return;
