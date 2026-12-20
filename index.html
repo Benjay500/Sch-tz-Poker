@@ -1682,12 +1682,9 @@ const TURN_DURATION_MS = 30000; // 30 Sekunden pro Zug
       }
     }
 
-// 3b) Und innerhalb von "function broadcastState()" fügst du direkt nach
-//     "if (!roomState) return;" diese EINE Zeile ein:
-
-      syncHostTurnTimer();
-    function broadcastState() {
+function broadcastState() {
       if (!roomState) return;
+      syncHostTurnTimer();
       stateSeq++;
       if (appMode === 'ws-host' && mqttClient && mqttClient.connected) {
         const recipients = new Set(connectedClientIds);
