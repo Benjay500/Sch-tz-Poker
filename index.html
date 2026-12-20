@@ -1826,14 +1826,37 @@ function broadcastState() {
       if (msg.msgId && !rememberMsgId(msg.msgId)) return;
       clientLastSeen.set(playerId, Date.now());
 
-      if (msg.type === 'JOIN') {
+if (msg.type === 'JOIN') {
         const playerName = (msg.playerName || 'Gast').slice(0, 18);
-        const existing = roomState.players.find(p => p.id === playerId);
-        if (!existing) {
+        let existing = roomState.players.find(p => p.id === playerId);
+        if (!existing && roomState.status !== 'lobby') {
+          existing = roomState.players.find(
+            p => !p.isBot && p.id !== roomState.hostId && p.name.toLowerCase() === playerName.toLowerCase()
+          );
+        }
+        if (existing) {
+          const oldId = existing.id;
+          if (oldId !== playerId) {
+            connectedClientIds.delete(oldId);
+            clientLastSeen.delete(oldId);
+            existing.id = playerId;
+          }
+          if (existing.disconnected) {
+            existing.disconnected = false;
+            existing.out = existing.chips <= 0;
+            if (roomState.status === 'playing' && roomState.game && roomState.game.phase !== 'showdown') {
+              existing.folded = true;
+              existing.lastAction = 'Wieder da (nächste Runde)';
+            } else {
+              existing.lastAction = '';
+            }
+            addSystemChat(`🔄 ${existing.name} ist wieder am Tisch!`);
+          }
+        } else {
           if (roomState.status !== 'lobby') {
             publishJson(topicToClient(roomCode, playerId), {
               type: 'JOIN_ERROR',
-              message: 'Das Spiel läuft bereits. Beitritt nur in der Lobby möglich.'
+              message: 'Das Spiel läuft bereits. Falls du rausgeflogen bist, gib genau deinen bisherigen Spielernamen ein.'
             }, 1);
             return;
           }
@@ -1854,6 +1877,7 @@ function broadcastState() {
             folded: false,
             allIn: false,
             out: false,
+            disconnected: false,
             hasActed: false,
             lastAction: '',
             estimate: null
@@ -2199,20 +2223,22 @@ function broadcastState() {
       broadcastState();
     }
 
-    function handlePlayerLeave(playerId) {
+function handlePlayerLeave(playerId) {
       if (!isAuthority() || !roomState) return;
       const idx = roomState.players.findIndex(p => p.id === playerId);
       if (idx === -1) return;
       const leaving = roomState.players[idx];
-      addSystemChat(`${leaving.name} hat den Tisch verlassen.`);
+      if (leaving.disconnected) return;
+      addSystemChat(`${leaving.name} hat den Tisch verlassen (kann mit gleichem Namen wieder einsteigen).`);
 
       if (roomState.status === 'lobby') {
         roomState.players.splice(idx, 1);
       } else {
-        // Während laufender Runde sauber folden und als ausgeschieden markieren
+        // Während laufender Runde sauber folden und als getrennt markieren
+        leaving.disconnected = true;
         leaving.folded = true;
         leaving.out = true;
-        leaving.lastAction = 'Verlassen';
+        leaving.lastAction = 'Getrennt';
         if (roomState.game) {
           if (roomState.game.phase === 'estimate') {
             checkAllEstimatesSubmitted();
@@ -2228,7 +2254,6 @@ function broadcastState() {
       }
       broadcastState();
     }
-
     function findNextIndex(startIdx, predicate) {
       const len = roomState.players.length;
       for (let step = 1; step <= len; step++) {
@@ -2612,7 +2637,7 @@ if (isFirstRound) {
       if (!isAuthority() || !roomState) return;
       let count = 0;
       roomState.players.forEach(p => {
-        if (p.chips <= 0 || p.out) {
+        if (!p.disconnected && (p.chips <= 0 || p.out)) {
           p.chips = roomState.settings.startChips;
           p.out = false;
           p.folded = false;
@@ -3292,7 +3317,7 @@ if (isFirstRound) {
         }).join('');
 
         const host = isAuthority();
-        const hasBusted = roomState.players.some(p => p.chips <= 0 || p.out);
+        const hasBusted = roomState.players.some(p => !p.disconnected && (p.chips <= 0 || p.out));
         document.getElementById('showdown-host-controls').classList.toggle('hidden', !host);
         document.getElementById('showdown-guest-wait').classList.toggle('hidden', host);
         document.getElementById('btn-rebuy-busted').classList.toggle('hidden', !host || !hasBusted);
@@ -3388,19 +3413,9 @@ if (isFirstRound) {
         estBar.classList.add('hidden');
       }
 
-      if (me.out) {
+if (me.out) {
         dockStatus.classList.remove('hidden');
         dockStatus.textContent = 'Du hast keine Chips mehr und schaust diese Runde zu.';
-        return;
-      }
-
-      if (g.phase === 'estimate') {
-        if (me.estimate === null) {
-          dockEstimate.classList.remove('hidden');
-          document.getElementById('input-estimate-unit').textContent = g.question?.unit || '';
-        } else {
-          dockEstWait.classList.remove('hidden');
-        }
         return;
       }
 
@@ -3412,7 +3427,17 @@ if (isFirstRound) {
 
       if (me.folded) {
         dockStatus.classList.remove('hidden');
-        dockStatus.textContent = 'Du bist in dieser Runde ausgestiegen (Fold).';
+        dockStatus.textContent = 'Du bist in dieser Runde ausgestiegen (Fold) – ab der nächsten Runde bist du wieder dabei.';
+        return;
+      }
+
+      if (g.phase === 'estimate') {
+        if (me.estimate === null) {
+          dockEstimate.classList.remove('hidden');
+          document.getElementById('input-estimate-unit').textContent = g.question?.unit || '';
+        } else {
+          dockEstWait.classList.remove('hidden');
+        }
         return;
       }
 
