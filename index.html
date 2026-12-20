@@ -416,6 +416,9 @@
           </div>
 
           <div class="pt-4 border-t border-slate-800">
+			<button id="btn-open-my-drink-lobby" type="button" class="hidden mb-2 w-full py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-100 font-bold text-xs sm:text-sm transition">
+              🎯 Schlücke verteilen / Abtrinken
+            </button>
 			<button id="btn-open-drink-stats-lobby" type="button" class="hidden mb-2.5 w-full py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 font-bold text-xs sm:text-sm transition">
               📊 Bisherige Trink-Übersicht ansehen
             </button>
@@ -726,6 +729,13 @@
             </button>
           </div>
         </div>
+	<!-- OFFENE SCHLÜCKE ZUM VERTEILEN (nachholbar in jeder Phase) -->
+        <div id="my-distribute-drink-bar" class="hidden mb-3 p-3 rounded-xl bg-amber-950/70 border border-amber-400/50 flex flex-wrap items-center justify-between gap-2">
+          <div id="my-distribute-drink-text" class="text-xs sm:text-sm font-bold text-amber-100"></div>
+          <button id="btn-open-distribute-dock" type="button" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold shadow transition active:scale-95">
+            🎯 Jetzt verteilen
+          </button>
+        </div>
         <!-- 1. ESTIMATE INPUT PANEL -->
         <div id="dock-estimate" class="hidden space-y-3">
           <div class="flex flex-col sm:flex-row sm:items-center gap-3">
@@ -862,7 +872,14 @@
         </div>
         <div id="modal-my-drunk-summary" class="text-xs text-slate-300 bg-[#040b08] border border-slate-800 rounded-xl p-3 space-y-1.5"></div>
       </div>
-
+	<!-- Bereich 3: Gespeicherte Gewinner-Schlücke verteilen (jederzeit nachholbar) -->
+      <div id="modal-distribute-wrap" class="hidden pt-3 border-t border-slate-800 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-emerald-300">3. Schlücke verteilen</span>
+          <span id="modal-distribute-count" class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-mono-code text-xs font-black">Noch 0</span>
+        </div>
+        <div id="modal-distribute-buttons" class="flex flex-wrap gap-2"></div>
+      </div>
       <button id="btn-close-my-drink-ok" class="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm">
         Fertig
       </button>
@@ -1545,9 +1562,11 @@ const DRINK_TYPES = {
     function previewDrinkUnits(player, units) {
       const u = Math.max(0, round2(units));
       const drink = getPlayerDrink(player);
+      const prevWhole = Math.floor(((player?.pendingDrinkUnits || 0) + 1e-9) / drink.factor);
       const total = round2((player?.pendingDrinkUnits || 0) + u);
-      const servings = total >= 0.01 ? Math.floor((total + 1e-9) / drink.factor) : 0;
-      const newCarry = Math.max(0, round2(total - servings * drink.factor));
+      const newWhole = total >= 0.01 ? Math.floor((total + 1e-9) / drink.factor) : 0;
+      const servings = Math.max(0, newWhole - prevWhole);
+      const newCarry = Math.max(0, round2(total - newWhole * drink.factor));
       return { servings, newCarry, drink };
     }
 
@@ -1739,62 +1758,89 @@ const DRINK_TYPES = {
       }
     }
 
-    function autoDistributeBotSips(botWinner) {
-      const g = roomState?.game;
-      if (!g || !g.drinkDistribution || g.drinkDistribution.remaining <= 0) return;
-      const targets = roomState.players.filter(p => !p.out && !g.drinkDistribution.winnerIds.includes(p.id));
+function autoDistributeBotSips(botWinner, preferExcludeIds = []) {
+      const toGive = botWinner?.sipsToDistribute || 0;
+      if (!botWinner || toGive <= 0) return;
+
+      let targets = roomState.players.filter(
+        p => !p.disconnected && p.id !== botWinner.id && !preferExcludeIds.includes(p.id)
+      );
+      if (targets.length === 0) {
+        targets = roomState.players.filter(p => !p.disconnected && p.id !== botWinner.id);
+      }
       if (targets.length === 0) return;
 
-      while (g.drinkDistribution.remaining > 0) {
+      const batchAssigned = {};
+      const g = roomState?.game;
+      while ((botWinner.sipsToDistribute || 0) > 0) {
         const t = targets[Math.floor(Math.random() * targets.length)];
         addDrinkPenalty(t, 1, true);
+        botWinner.sipsToDistribute -= 1;
         botWinner.distributedSips = (botWinner.distributedSips || 0) + 1;
-        g.drinkDistribution.remaining -= 1;
-        g.drinkDistribution.assigned[t.id] = (g.drinkDistribution.assigned[t.id] || 0) + 1;
+        batchAssigned[t.id] = (batchAssigned[t.id] || 0) + 1;
+        if (g && g.drinkDistribution) {
+          g.drinkDistribution.assigned[t.id] = (g.drinkDistribution.assigned[t.id] || 0) + 1;
+          if (!g.drinkDistribution.byGiver) g.drinkDistribution.byGiver = {};
+          if (!g.drinkDistribution.byGiver[botWinner.id]) g.drinkDistribution.byGiver[botWinner.id] = {};
+          g.drinkDistribution.byGiver[botWinner.id][t.id] = (g.drinkDistribution.byGiver[botWinner.id][t.id] || 0) + 1;
+        }
       }
-      (g.results || []).forEach(r => {
-        const pl = roomState.players.find(p => p.id === r.id);
-        if (pl) r.bonusDrunk = pl.roundBonusDrunk || 0;
-      });
-      const summary = Object.entries(g.drinkDistribution.assigned)
+      if (g && Array.isArray(g.results)) {
+        g.results.forEach(r => {
+          const pl = roomState.players.find(p => p.id === r.id);
+          if (pl) r.bonusDrunk = pl.roundBonusDrunk || 0;
+        });
+      }
+      const summary = Object.entries(batchAssigned)
         .map(([pid, cnt]) => {
           const pl = roomState.players.find(p => p.id === pid);
           return `${pl ? pl.name : '?'} (+${cnt})`;
         }).join(', ');
-      addSystemChat(`🎯 ${botWinner.name} verteilt 4 Basis-Schlücke an: ${summary}!`);
+      addSystemChat(`🎯 ${botWinner.name} verteilt ${toGive} Basis-Schlücke an: ${summary}!`);
     }
 
     function handleAssignSip(senderId, targetPlayerId) {
-      if (!isAuthority() || !roomState || !roomState.game || !isDrinkMode()) return;
-      const g = roomState.game;
-      if (g.phase !== 'showdown' || !g.drinkDistribution || g.drinkDistribution.remaining <= 0) return;
+      if (!isAuthority() || !roomState || !isDrinkMode()) return;
+      const giver = roomState.players.find(p => p.id === senderId);
+      if (!giver || (giver.sipsToDistribute || 0) <= 0) return;
 
-      const isWinner = g.drinkDistribution.winnerIds.includes(senderId);
-      const isHostSender = senderId === roomState.hostId;
-      if (!isWinner && !isHostSender) return;
-
-      const target = roomState.players.find(p => p.id === targetPlayerId && !p.out);
+      const target = roomState.players.find(
+        p => p.id === targetPlayerId && !p.disconnected && p.id !== giver.id
+      );
       if (!target) return;
 
-      const giverId = isWinner ? senderId : g.drinkDistribution.winnerIds[0];
-      const giver = roomState.players.find(p => p.id === giverId);
       addDrinkPenalty(target, 1, true);
-      if (giver) giver.distributedSips = (giver.distributedSips || 0) + 1;
+      giver.sipsToDistribute = Math.max(0, (giver.sipsToDistribute || 0) - 1);
+      giver.distributedSips = (giver.distributedSips || 0) + 1;
 
-      g.drinkDistribution.remaining -= 1;
-      g.drinkDistribution.assigned[target.id] = (g.drinkDistribution.assigned[target.id] || 0) + 1;
+      const g = roomState.game;
+      if (g && g.phase === 'showdown') {
+        if (!g.drinkDistribution) {
+          g.drinkDistribution = { winnerIds: [], winnerNames: [], assigned: {}, byGiver: {} };
+        }
+        const d = g.drinkDistribution;
+        if (!d.assigned) d.assigned = {};
+        if (!d.byGiver) d.byGiver = {};
+        if (!d.byGiver[giver.id]) d.byGiver[giver.id] = {};
+        d.assigned[target.id] = (d.assigned[target.id] || 0) + 1;
+        d.byGiver[giver.id][target.id] = (d.byGiver[giver.id][target.id] || 0) + 1;
 
-      const resItem = (g.results || []).find(r => r.id === target.id);
-      if (resItem) resItem.bonusDrunk = target.roundBonusDrunk || 0;
+        const resItem = (g.results || []).find(r => r.id === target.id);
+        if (resItem) resItem.bonusDrunk = target.roundBonusDrunk || 0;
 
-      if (g.drinkDistribution.remaining === 0) {
-        const summary = Object.entries(g.drinkDistribution.assigned)
-          .map(([pid, cnt]) => {
-            const pl = roomState.players.find(p => p.id === pid);
-            return `${pl ? pl.name : '?'} (+${cnt})`;
-          }).join(', ');
-        addSystemChat(`🎯 ${g.drinkDistribution.winnerNames.join(' & ')} verteilt 4 Basis-Schlücke an: ${summary}!`);
+        if (giver.sipsToDistribute === 0) {
+          const summary = Object.entries(d.byGiver[giver.id])
+            .map(([pid, cnt]) => {
+              const pl = roomState.players.find(p => p.id === pid);
+              return `${pl ? pl.name : '?'} (+${cnt})`;
+            }).join(', ');
+          addSystemChat(`🎯 ${giver.name} verteilt Schlücke an: ${summary}!`);
+        }
+      } else {
+        const td = getPlayerDrink(target);
+        addSystemChat(`🎯 ${giver.name} verteilt (nachgeholt) +1 Basis-Schluck an ${target.name} ${td.icon}!`);
       }
+
       broadcastState();
     }
 
@@ -1808,6 +1854,9 @@ const DRINK_TYPES = {
       const splitWrap = document.getElementById('modal-split-buttons-wrap');
       const splitEl = document.getElementById('modal-split-buttons');
       const summaryEl = document.getElementById('modal-my-drunk-summary');
+      const distWrap = document.getElementById('modal-distribute-wrap');
+      const distCount = document.getElementById('modal-distribute-count');
+      const distBtns = document.getElementById('modal-distribute-buttons');
       if (!switcherEl || !pendingBox || !splitWrap || !splitEl || !summaryEl) return;
 
       const myDrinkKey = me.drinkType || 'beer';
@@ -1889,8 +1938,29 @@ const DRINK_TYPES = {
       `;
       const undoBtn = document.getElementById('btn-modal-undo-drink');
       if (undoBtn) undoBtn.addEventListener('click', sendUndoDrink);
-    }
 
+      // Bereich 3: Eigene gespeicherte Schlücke verteilen (auch nachholbar)
+      if (distWrap && distCount && distBtns) {
+        const myRem = me.sipsToDistribute || 0;
+        if (myRem > 0) {
+          distWrap.classList.remove('hidden');
+          distCount.textContent = `Noch ${myRem}`;
+          const targets = roomState.players.filter(p => !p.disconnected && p.id !== myPlayerId);
+          distBtns.innerHTML = targets.map(t => {
+            const td = getPlayerDrink(t);
+            const pts = round2(t.totalDrunkSips || 0);
+            return `<button type="button" data-sip-target="${t.id}" class="btn-modal-assign-sip px-3 py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-100 text-xs font-extrabold transition active:scale-95">
+              +1 an ${escapeHtml(t.name)} ${td.icon} <span class="opacity-75 font-mono-code">(${formatNumber(pts)} Pkt.)</span>
+            </button>`;
+          }).join('');
+          distBtns.querySelectorAll('.btn-modal-assign-sip').forEach(btn => {
+            btn.addEventListener('click', () => sendAssignSip(btn.dataset.sipTarget));
+          });
+        } else {
+          distWrap.classList.add('hidden');
+        }
+      }
+    }
     function openMyDrinkModal() {
       renderMyDrinkModal();
       document.getElementById('my-drink-modal').classList.remove('hidden');
@@ -1985,6 +2055,7 @@ function renderDrinkStatsModal() {
         p.roundDrankByType = {};
         p.lastDrinkEntry = null;
         p.distributedSips = 0;
+	    p.sipsToDistribute = 0;
         p.roundDrinkAmount = 0;
         p.roundBonusDrunk = 0;
       });
@@ -2334,9 +2405,16 @@ const TURN_DURATION_MS = 30000; // 30 Sekunden pro Zug
         const missing = roomState.players.filter(p => !p.out && !p.folded && p.estimate === null);
         if (missing.length === 0) return;
 
-        missing.forEach(p => {
+       missing.forEach(p => {
           p.folded = true;
-          p.lastAction = 'Zeit um (Fold)';
+          if (isDrinkMode()) {
+            const res = addDrinkPenalty(p, 1, false);
+            p.lastAction = res.servings > 0
+              ? `Zeit um (${res.drink.icon} ${res.servings} ${formatDrinkUnit(res.drink, res.servings)})`
+              : `Zeit um (Konto ${formatNumber(res.carry)}/${formatNumber(res.drink.factor)})`;
+          } else {
+            p.lastAction = 'Zeit um (Fold)';
+          }
         });
         addSystemChat(`⏱️ Zeit abgelaufen! ${missing.map(p => p.name).join(', ')} nicht rechtzeitig geschätzt (Fold).`);
 
@@ -3253,7 +3331,7 @@ if (isFirstRound) {
         currentPlayer.folded = true;
         currentPlayer.hasActed = true;
         if (drinkMode) {
-          const foldUnits = Math.ceil((currentPlayer.totalBet || 0) / 2);
+          const foldUnits = Math.max(1, Math.ceil((currentPlayer.totalBet || 0) / 2));
           const res = addDrinkPenalty(currentPlayer, foldUnits, false);
           if (foldUnits === 0) {
             currentPlayer.lastAction = `Fold (0 ${res.drink.icon})`;
@@ -3363,7 +3441,7 @@ if (isFirstRound) {
       }
     }
 
-    function resolveFoldWin(winner) {
+function resolveFoldWin(winner) {
       const g = roomState.game;
       g.phase = 'showdown';
       g.revealedHints = 3;
@@ -3372,13 +3450,13 @@ if (isFirstRound) {
       if (isDrinkMode()) {
         if (winner) {
           winner.roundDrinkAmount = 0;
+          winner.sipsToDistribute = (winner.sipsToDistribute || 0) + 4;
           g.winners = [{ id: winner.id, name: winner.name, amount: 4, estimate: winner.estimate, diff: Math.abs((winner.estimate ?? 0) - g.question.a) }];
           g.drinkDistribution = {
             winnerIds: [winner.id],
             winnerNames: [winner.name],
-            total: 4,
-            remaining: 4,
-            assigned: {}
+            assigned: {},
+            byGiver: {}
           };
           g.winReason = `🎉 ${winner.name} gewinnt (alle anderen raus) – trinkt nichts und darf 4 Basis-Schlücke verteilen!`;
           addSystemChat(`🏆 ${g.winReason}`);
@@ -3398,7 +3476,7 @@ if (isFirstRound) {
           .sort((a, b) => (a.folded !== b.folded ? (a.folded ? 1 : -1) : a.diff - b.diff));
 
         if (winner && winner.isBot) {
-          autoDistributeBotSips(winner);
+          autoDistributeBotSips(winner, [winner.id]);
         }
         return;
       }
@@ -3445,6 +3523,7 @@ if (isFirstRound) {
           if (p.out || p.folded) return;
           if (winnerIdSet.has(p.id)) {
             p.roundDrinkAmount = 0;
+            p.sipsToDistribute = (p.sipsToDistribute || 0) + 4;
           } else {
             addDrinkPenalty(p, p.totalBet || 0, false);
           }
@@ -3462,14 +3541,13 @@ if (isFirstRound) {
           g.drinkDistribution = {
             winnerIds: winnerItems.map(w => w.player.id),
             winnerNames: winnerItems.map(w => w.player.name),
-            total: 4,
-            remaining: 4,
-            assigned: {}
+            assigned: {},
+            byGiver: {}
           };
           if (winnerItems.length === 1) {
             g.winReason = `🎉 ${winnerItems[0].player.name} lag am nächsten dran – trinkt nichts und darf 4 Basis-Schlücke verteilen!`;
           } else {
-            g.winReason = `🎉 Gleichstand (${winnerItems.map(w => w.player.name).join(' & ')}) – trinken nichts und dürfen 4 Basis-Schlücke verteilen!`;
+            g.winReason = `🎉 Gleichstand (${winnerItems.map(w => w.player.name).join(' & ')}) – trinken nichts und JEDER darf 4 Basis-Schlücke verteilen!`;
           }
         } else {
           g.winReason = 'Runde beendet.';
@@ -3491,12 +3569,11 @@ if (isFirstRound) {
           .sort((a, b) => (a.folded !== b.folded ? (a.folded ? 1 : -1) : a.diff - b.diff));
 
         addSystemChat(`🏆 Antwort: ${formatNumber(ans)} ${g.question.unit} — ${g.winReason}`);
-        if (winnerItems.length > 0 && winnerItems.every(w => w.player.isBot)) {
-          autoDistributeBotSips(winnerItems[0].player);
-        }
+        winnerItems.forEach(w => {
+          if (w.player.isBot) autoDistributeBotSips(w.player, g.drinkDistribution.winnerIds);
+        });
         return;
       }
-
       // Korrekte Side-Pot-Verteilung bei All-Ins (Klassischer Modus)
       const contributions = new Map();
       roomState.players.forEach(p => {
@@ -4121,6 +4198,22 @@ function renderLobby() {
         const hasDrinkHistory = drinkMode && (roomState.roundNumber > 0 || roomState.players.some(p => (p.totalDrunkSips || 0) > 0 || (p.totalBetSips || 0) > 0 || (p.pendingDrinkUnits || 0) > 0));
         lobbyStatsBtn.classList.toggle('hidden', !hasDrinkHistory);
       }
+	const lobbyDistBtn = document.getElementById('btn-open-my-drink-lobby');
+      if (lobbyDistBtn) {
+        const myRemDist = me?.sipsToDistribute || 0;
+        const myOpenDrink = me ? getPendingDrinkInfo(me).servings : 0;
+        lobbyDistBtn.classList.toggle('hidden', !drinkMode || (!myRemDist && !myOpenDrink));
+        if (myRemDist > 0 && myOpenDrink > 0) {
+          lobbyDistBtn.textContent = `🎯 ${myRemDist} verteilen · 🍺 ${myOpenDrink} abtrinken`;
+        } else if (myRemDist > 0) {
+          lobbyDistBtn.textContent = `🎯 Noch ${myRemDist} ${formatSipWord(myRemDist)} verteilen`;
+        } else if (myOpenDrink > 0) {
+          lobbyDistBtn.textContent = `🍺 Noch ${myOpenDrink} offen abtrinken`;
+        }
+      }
+      if (!document.getElementById('my-drink-modal').classList.contains('hidden')) {
+        renderMyDrinkModal();
+      }
       if (!document.getElementById('drink-stats-modal').classList.contains('hidden')) {
         renderDrinkStatsModal();
       }
@@ -4285,9 +4378,16 @@ ${host && !isHostPlayer ? `<button data-kick-player="${p.id}" class="btn-kick-pl
         myDrinkBtn.classList.toggle('hidden', !drinkMode || !me);
         if (drinkMode && me) {
           const myInfo = getPendingDrinkInfo(me);
-          if (myInfo.servings > 0) {
+          const myDist = me.sipsToDistribute || 0;
+          if (myInfo.servings > 0 && myDist > 0) {
+            myDrinkBtn.textContent = `${myInfo.drink.icon} ${myInfo.servings} · 🎯 ${myDist} vert.`;
+            myDrinkBtn.className = 'px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-500 border border-rose-300/70 text-white text-xs font-extrabold shadow-lg animate-pulse transition';
+          } else if (myInfo.servings > 0) {
             myDrinkBtn.textContent = `${myInfo.drink.icon} Abtrinken (${myInfo.servings})`;
             myDrinkBtn.className = 'px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-500 border border-rose-300/70 text-white text-xs font-extrabold shadow-lg animate-pulse transition';
+          } else if (myDist > 0) {
+            myDrinkBtn.textContent = `🎯 Verteilen (${myDist})`;
+            myDrinkBtn.className = 'px-3 py-1.5 rounded-full bg-amber-500 hover:bg-amber-400 border border-amber-200 text-slate-950 text-xs font-extrabold shadow-lg animate-pulse transition';
           } else {
             myDrinkBtn.textContent = `${myInfo.drink.icon} Getränk wechseln`;
             myDrinkBtn.className = 'px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-bold transition';
@@ -4366,47 +4466,68 @@ ${host && !isHostPlayer ? `<button data-kick-player="${p.id}" class="btn-kick-pl
           `;
         }).join('');
 
-        // 4-Basis-Schlücke-Verteilung im Trink-Modus
-        if (drinkMode && g.drinkDistribution) {
-          distBox.classList.remove('hidden');
+// Gewinner-Schlücke verteilen (pro Spieler einzeln & nachholbar)
+        if (drinkMode) {
           const d = g.drinkDistribution;
-          const canDistribute = d.remaining > 0 && (d.winnerIds.includes(myPlayerId) || isAuthority());
-          if (d.remaining > 0) {
-            const targets = roomState.players.filter(p => !p.out && !d.winnerIds.includes(p.id));
-            const fallbackTargets = targets.length > 0 ? targets : roomState.players.filter(p => !p.out);
-            distBox.innerHTML = `
-              <div class="flex items-center justify-between gap-2 text-xs sm:text-sm font-bold text-amber-200">
-                <span>🎯 ${escapeHtml(d.winnerNames.join(' & '))} verteilt 4 Basis-Schlücke:</span>
-                <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-mono-code font-black">Noch ${d.remaining}</span>
-              </div>
-              ${canDistribute ? `
+          const myRem = me?.sipsToDistribute || 0;
+          const othersWithSips = roomState.players.filter(
+            p => !p.disconnected && p.id !== myPlayerId && (p.sipsToDistribute || 0) > 0
+          );
+          const hasAssigned = d && Object.keys(d.assigned || {}).length > 0;
+
+          if (myRem > 0 || othersWithSips.length > 0 || hasAssigned) {
+            distBox.classList.remove('hidden');
+            let html = '';
+
+            if (myRem > 0) {
+              const targets = roomState.players.filter(p => !p.disconnected && p.id !== myPlayerId);
+              const myGiven = d?.byGiver?.[myPlayerId] || {};
+              html += `
+                <div class="flex items-center justify-between gap-2 text-xs sm:text-sm font-bold text-amber-200">
+                  <span>🎯 Du darfst Schlücke verteilen:</span>
+                  <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-mono-code font-black">Noch ${myRem}</span>
+                </div>
                 <div class="flex flex-wrap gap-2">
-                  ${fallbackTargets.map(t => {
-                    const got = d.assigned?.[t.id] || 0;
-const td = getPlayerDrink(t);
+                  ${targets.map(t => {
+                    const got = myGiven[t.id] || 0;
+                    const td = getPlayerDrink(t);
                     const pts = round2(t.totalDrunkSips || 0);
                     return `<button type="button" data-sip-target="${t.id}" class="btn-assign-sip px-3 py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-100 text-xs font-extrabold transition active:scale-95">
                       +1 an ${escapeHtml(t.name)} ${td.icon} <span class="opacity-75 font-mono-code">(${formatNumber(pts)} Pkt.)</span>${got > 0 ? ` <span class="text-amber-300">+${got}</span>` : ''}
                     </button>`;
                   }).join('')}
                 </div>
-              ` : `<div class="text-xs text-amber-200/80">⏳ Warte darauf, dass ${escapeHtml(d.winnerNames.join(' & '))} die Schlücke verteilt...</div>`}
-            `;
+              `;
+            }
+
+            if (othersWithSips.length > 0) {
+              html += `
+                <div class="text-xs text-amber-200/80 ${myRem > 0 ? 'pt-1.5 border-t border-amber-500/20' : ''}">
+                  ⏳ Noch zu verteilen: ${othersWithSips.map(p => `<strong>${escapeHtml(p.name)}</strong> (${p.sipsToDistribute})`).join(' · ')}
+                </div>
+              `;
+            }
+
+            if (myRem === 0 && othersWithSips.length === 0 && hasAssigned) {
+              const summary = Object.entries(d.assigned || {})
+                .map(([pid, cnt]) => {
+                  const pl = roomState.players.find(p => p.id === pid);
+                  const pd = getPlayerDrink(pl);
+                  return `${pl ? escapeHtml(pl.name) : '?'} (+${cnt} ${pd.icon})`;
+                }).join(' · ');
+              html += `
+                <div class="text-xs sm:text-sm font-bold text-emerald-300 text-center">
+                  ✅ Alle Gewinner-Schlücke verteilt: ${summary}
+                </div>
+              `;
+            }
+
+            distBox.innerHTML = html;
             distBox.querySelectorAll('.btn-assign-sip').forEach(btn => {
               btn.addEventListener('click', () => sendAssignSip(btn.dataset.sipTarget));
             });
           } else {
-            const summary = Object.entries(d.assigned || {})
-              .map(([pid, cnt]) => {
-                const pl = roomState.players.find(p => p.id === pid);
-                const pd = getPlayerDrink(pl);
-                return `${pl ? escapeHtml(pl.name) : '?'} (+${cnt} ${pd.icon})`;
-              }).join(' · ');
-            distBox.innerHTML = `
-              <div class="text-xs sm:text-sm font-bold text-emerald-300 text-center">
-                ✅ Alle 4 Gewinner-Punkte verteilt: ${summary || 'Erledigt'}
-              </div>
-            `;
+            distBox.classList.add('hidden');
           }
         } else {
           distBox.classList.add('hidden');
@@ -4466,7 +4587,13 @@ const td = getPlayerDrink(t);
             </div>
             <div class="flex items-center justify-between text-xs mb-1.5">
               ${p.totalBet > 0 ? `<span class="font-mono-code text-[11px] text-emerald-300 font-bold">Runde: ${formatNumber(p.totalBet)} Basis</span>` : '<span class="text-[11px] text-slate-500">Runde: 0</span>'}
-              ${info.servings > 0 ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/35 text-rose-100 text-[10px] font-extrabold">${drink.icon} ${info.servings} offen!</span>` : ''}
+             <div class="flex items-center justify-between text-xs mb-1.5">
+              ${p.totalBet > 0 ? `<span class="font-mono-code text-[11px] text-emerald-300 font-bold">Runde: ${formatNumber(p.totalBet)} Basis</span>` : '<span class="text-[11px] text-slate-500">Runde: 0</span>'}
+              <div class="flex items-center gap-1">
+                ${(p.sipsToDistribute || 0) > 0 ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/30 text-amber-200 text-[10px] font-extrabold">🎯 ${p.sipsToDistribute} vert.</span>` : ''}
+                ${info.servings > 0 ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/35 text-rose-100 text-[10px] font-extrabold">${drink.icon} ${info.servings} offen!</span>` : ''}
+              </div>
+            </div>
             </div>
           `
           : `
@@ -4530,7 +4657,8 @@ const td = getPlayerDrink(t);
       const me = roomState.players.find(p => p.id === myPlayerId);
 
       const estBar = document.getElementById('my-estimate-bar');
-      const pendingBar = document.getElementById('my-pending-drink-bar');
+const pendingBar = document.getElementById('my-pending-drink-bar');
+      const distBar = document.getElementById('my-distribute-drink-bar');
       const dockEstimate = document.getElementById('dock-estimate');
       const dockEstWait = document.getElementById('dock-estimate-wait');
       const dockBetting = document.getElementById('dock-betting');
@@ -4540,6 +4668,7 @@ const td = getPlayerDrink(t);
 
       if (!me) {
         if (pendingBar) pendingBar.classList.add('hidden');
+        if (distBar) distBar.classList.add('hidden');
         return;
       }
 
@@ -4560,6 +4689,17 @@ const td = getPlayerDrink(t);
         }
       }
 
+      // Nachhol-Leiste für noch nicht verteilte Gewinner-Schlücke
+      if (distBar) {
+        const myRemDist = me.sipsToDistribute || 0;
+        if (drinkMode && myRemDist > 0 && g.phase !== 'showdown') {
+          distBar.classList.remove('hidden');
+          document.getElementById('my-distribute-drink-text').textContent =
+            `🎯 Du hast noch ${myRemDist} ${formatSipWord(myRemDist)} zum Verteilen!`;
+        } else {
+          distBar.classList.add('hidden');
+        }
+      }
       if (me.estimate !== null && me.estimate !== undefined) {
         estBar.classList.remove('hidden');
         document.getElementById('my-estimate-display').textContent = `${formatNumber(me.estimate)} ${g.question?.unit || ''}`;
@@ -4647,7 +4787,7 @@ const td = getPlayerDrink(t);
 
         const btnFold = document.getElementById('btn-fold');
         if (drinkMode) {
-          const foldUnits = Math.ceil((me.totalBet || 0) / 2);
+          const foldUnits = Math.max(1, Math.ceil((me.totalBet || 0) / 2));
           const foldPrev = previewDrinkUnits(me, foldUnits);
           if (foldUnits === 0) {
             btnFold.textContent = `✕ Fold (0 ${myDrink.icon})`;
@@ -4709,6 +4849,8 @@ const td = getPlayerDrink(t);
     const myDrinkModal = document.getElementById('my-drink-modal');
     document.getElementById('btn-open-my-drink').addEventListener('click', openMyDrinkModal);
     document.getElementById('btn-open-my-drink-dock').addEventListener('click', openMyDrinkModal);
+	document.getElementById('btn-open-distribute-dock').addEventListener('click', openMyDrinkModal);
+    document.getElementById('btn-open-my-drink-lobby').addEventListener('click', openMyDrinkModal);
     document.getElementById('btn-close-my-drink').addEventListener('click', closeMyDrinkModal);
     document.getElementById('btn-close-my-drink-ok').addEventListener('click', closeMyDrinkModal);
     myDrinkModal.addEventListener('click', (e) => {
