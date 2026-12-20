@@ -3139,7 +3139,7 @@ if (msg.type === 'SYNC_REQ') {
     }
 
     function addBotToState() {
-      if (!roomState || roomState.players.length >= 8) return false;
+      if (!roomState || isDrinkMode() || roomState.players.length >= 8) return false;
       const usedNames = new Set(roomState.players.map(p => p.name));
    const freeNames = BOT_NAMES.filter(n => !usedNames.has(n));
    const available = freeNames.length > 0 ? freeNames[Math.floor(Math.random() * freeNames.length)] : `Poker-Bot #${roomState.players.length + 1}`;
@@ -4289,7 +4289,7 @@ function renderLobby() {
       const myDrinkKey = me?.drinkType || 'beer';
 
       document.getElementById('lobby-player-count').textContent = `${roomState.players.length}/8`;
-      document.getElementById('btn-add-bot').classList.toggle('hidden', !host || roomState.players.length >= 8);
+      document.getElementById('btn-add-bot').classList.toggle('hidden', !host || drinkMode || roomState.players.length >= 8);
       document.getElementById('btn-start-game').classList.toggle('hidden', !host);
       document.getElementById('btn-start-game').disabled = roomState.players.length < 2;
       document.getElementById('lobby-guest-waiting').classList.toggle('hidden', host);
@@ -5177,9 +5177,18 @@ document.getElementById('raise-slider').addEventListener('input', (e) => {
       broadcastState();
     });
 
-    document.getElementById('btn-mode-drinks').addEventListener('click', () => {
+document.getElementById('btn-mode-drinks').addEventListener('click', () => {
       if (!isAuthority() || !roomState || roomState.status !== 'lobby') return;
+      if (appMode === 'solo') {
+        showToast('Im Trinkspiel-Modus sind Bots deaktiviert – erstelle dafür einen Online-Tisch mit Freunden.', 'info');
+        return;
+      }
       roomState.settings.gameMode = 'drinks';
+      const hadBots = roomState.players.some(p => p.isBot);
+      if (hadBots) {
+        roomState.players = roomState.players.filter(p => !p.isBot);
+        showToast('Bots sind im Trinkspiel-Modus deaktiviert und wurden vom Tisch entfernt.', 'info');
+      }
       broadcastState();
     });
 
