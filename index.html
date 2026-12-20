@@ -28,7 +28,7 @@
       background: radial-gradient(circle at 50% 0%, #0d2e20 0%, #05130d 55%, #020805 100%);
       color: #f8fafc;
       min-height: 100vh;
-      overflow-x: hidden;
+	  overflow-x: clip;
     }
 
     .font-serif-casino {
@@ -72,7 +72,71 @@
     .hint-card-scene.is-flipped .hint-card-inner {
       transform: rotateY(180deg);
     }
-
+/* Kompaktes Handy-Layout ohne Scrollen beim Schätzen & Setzen */
+    @media (max-width: 767px) {
+      .hint-card-inner {
+        min-height: 46px;
+        transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), min-height 0.3s ease;
+      }
+      .hint-card-scene.is-flipped .hint-card-inner {
+        min-height: 98px;
+      }
+      .hint-card-back {
+        flex-direction: row !important;
+        gap: 0.5rem;
+        padding: 0.5rem 0.75rem !important;
+      }
+      .hint-card-back span:first-child {
+        font-size: 1rem !important;
+        margin-bottom: 0 !important;
+      }
+      .hint-card-back span:last-child {
+        display: none;
+      }
+      .hint-card-front {
+        padding: 0.55rem 0.75rem !important;
+      }
+      .hint-card-front p {
+        font-size: 0.78rem !important;
+        line-height: 1.3 !important;
+        padding: 0.2rem 0 !important;
+      }
+      .hint-card-front > div:last-child {
+        display: none;
+      }
+      #view-game .poker-felt {
+        padding: 0.85rem !important;
+      }
+      #view-game .poker-felt > .grid {
+        gap: 0.5rem !important;
+      }
+      #view-game #game-question-text {
+        font-size: 1.1rem !important;
+        line-height: 1.3 !important;
+      }
+      #action-dock #my-estimate-bar {
+        margin-bottom: 0.5rem;
+        padding-bottom: 0.5rem;
+        font-size: 0.75rem;
+      }
+      #action-dock #my-pending-drink-bar {
+        margin-bottom: 0.5rem;
+        padding: 0.55rem 0.75rem;
+      }
+      #action-dock #dock-estimate p {
+        display: none;
+      }
+      #action-dock #btn-fold,
+      #action-dock #btn-check-call,
+      #action-dock #btn-raise,
+      #action-dock #btn-allin {
+        padding-top: 0.6rem;
+        padding-bottom: 0.6rem;
+      }
+      #action-dock #raise-controls-wrap {
+        padding: 0.6rem 0.75rem;
+      }
+    }
     .hint-card-face {
       position: absolute;
       inset: 0;
@@ -638,7 +702,7 @@
       <!-- ================================================================= -->
       <!-- PLAYER ACTION DOCK (Estimate Input OR Poker Betting Controls)     -->
       <!-- ================================================================= -->
-      <div id="action-dock" class="bg-slate-900/95 border border-amber-500/30 rounded-2xl p-4 sm:p-5 shadow-2xl">
+<div id="action-dock" class="sticky bottom-2 md:static z-30 backdrop-blur-md bg-slate-900/95 border border-amber-500/45 rounded-2xl p-3 sm:p-5 shadow-[0_-10px_30px_rgba(0,0,0,0.8)] md:shadow-2xl max-h-[56vh] overflow-y-auto md:max-h-none md:overflow-visible">
         <!-- My Secret Estimate Pill (always visible once submitted) -->
         <div id="my-estimate-bar" class="hidden mb-4 pb-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-sm">
           <div class="flex items-center gap-2">
