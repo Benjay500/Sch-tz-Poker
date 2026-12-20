@@ -294,7 +294,7 @@
       <!-- Mini Feature Strip -->
       <div class="max-w-5xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
         <div class="bg-slate-900/50 border border-slate-800 rounded-xl p-3.5 text-center">
-          <div class="text-amber-400 font-extrabold text-lg">225+</div>
+          <div class="text-amber-400 font-extrabold text-lg">425+</div>
           <div class="text-xs text-slate-400">Geprüfte Fragen</div>
         </div>
         <div class="bg-slate-900/50 border border-slate-800 rounded-xl p-3.5 text-center">
@@ -392,7 +392,7 @@
                 <label class="block text-xs font-semibold text-slate-400 mb-1.5">Fragen-Pool</label>
                 <div class="px-3 py-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/30 text-sm font-bold text-emerald-300 flex items-center justify-between">
                   <span>Verfügbar:</span>
-                  <span id="lobby-pool-count" class="font-mono-code">225</span>
+                  <span id="lobby-pool-count" class="font-mono-code">425</span>
                 </div>
               </div>
             </div>
@@ -453,7 +453,7 @@
           <span id="game-cat-badge" class="px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 text-xs font-medium">
             Kategorie
           </span>
-	<span id="turn-timer-pill" class="hidden inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-mono-code font-extrabold transition-colors">
+	<span id="turn-timer-pill" class="hidden items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-mono-code font-extrabold transition-colors">
             <span>⏱️</span>
             <span id="turn-timer-text">30s</span>
           </span>
@@ -1538,7 +1538,8 @@ const TURN_DURATION_MS = 30000; // 30 Sekunden pro Zug
       clientTurnDeadline = null;
       const pill = document.getElementById('turn-timer-pill');
       const wrap = document.getElementById('turn-timer-bar-wrap');
-      if (pill) pill.classList.add('hidden');
+      if (pill) { pill.classList.add('hidden'); 
+				  pill.classList.remove('inline-flex'); }
       if (wrap) wrap.classList.add('hidden');
     }
 
@@ -1634,6 +1635,7 @@ const TURN_DURATION_MS = 30000; // 30 Sekunden pro Zug
 
       if (!isTimedPhase || !deadline) {
         pill.classList.add('hidden');
+		  pill.classList.remove('inline-flex');
         wrap.classList.add('hidden');
         if (turnUiInterval) {
           clearInterval(turnUiInterval);
@@ -2174,7 +2176,8 @@ const TURN_DURATION_MS = 30000; // 30 Sekunden pro Zug
     function addBotToState() {
       if (!roomState || roomState.players.length >= 8) return false;
       const usedNames = new Set(roomState.players.map(p => p.name));
-      const available = BOT_NAMES.find(n => !usedNames.has(n)) || `Poker-Bot #${roomState.players.length + 1}`;
+   const freeNames = BOT_NAMES.filter(n => !usedNames.has(n));
+   const available = freeNames.length > 0 ? freeNames[Math.floor(Math.random() * freeNames.length)] : `Poker-Bot #${roomState.players.length + 1}`;
       roomState.players.push({
         id: 'bot_' + Math.random().toString(36).slice(2, 8),
         name: available,
@@ -2275,13 +2278,15 @@ const TURN_DURATION_MS = 30000; // 30 Sekunden pro Zug
         return;
       }
 
-      if (isFirstRound) {
-        roomState.roundNumber = 0;
-        roomState.players.forEach(p => {
-          p.chips = roomState.settings.startChips;
-          p.out = false;
-        });
-      }
+if (isFirstRound) {
+     roomState.roundNumber = 0;
+     botRoundMemory.clear();
+     roomState.players.forEach(p => {
+       p.chips = roomState.settings.startChips;
+       p.out = false;
+       delete p.aiProfile;
+     });
+   }
 
       const activePlayers = roomState.players.filter(p => p.chips > 0 && !p.out);
       if (activePlayers.length < 2) {
@@ -3446,15 +3451,21 @@ const TURN_DURATION_MS = 30000; // 30 Sekunden pro Zug
         document.getElementById('btn-raise').disabled = !canRaise;
         document.getElementById('raise-controls-wrap').classList.toggle('hidden', !canRaise);
 
-        if (canRaise) {
-          const slider = document.getElementById('raise-slider');
-          slider.min = String(minRaiseTotal);
-          slider.max = String(maxTotal);
-          slider.step = String(Math.max(1, Math.min(roomState.settings.smallBlind, maxTotal - minRaiseTotal)));
-          slider.value = String(minRaiseTotal);
-          document.getElementById('raise-slider-val').textContent = formatNumber(minRaiseTotal);
-          document.getElementById('btn-raise').textContent = `▲ Raise auf ${formatNumber(minRaiseTotal)}`;
-        }
+if (canRaise) {
+       const slider = document.getElementById('raise-slider');
+       const turnKey = `${roomState.roundNumber}|${g.phase}|${g.currentBet}|${g.currentTurnIndex}`;
+       const isNewTurn = slider.dataset.turnKey !== turnKey;
+       slider.min = String(minRaiseTotal);
+       slider.max = String(maxTotal);
+       slider.step = String(Math.max(1, Math.min(roomState.settings.smallBlind, maxTotal - minRaiseTotal)));
+       const currentVal = isNewTurn
+         ? minRaiseTotal
+         : Math.max(minRaiseTotal, Math.min(maxTotal, Number(slider.value) || minRaiseTotal));
+       slider.dataset.turnKey = turnKey;
+       slider.value = String(currentVal);
+       document.getElementById('raise-slider-val').textContent = formatNumber(currentVal);
+       document.getElementById('btn-raise').textContent = `▲ Raise auf ${formatNumber(currentVal)}`;
+     }
       } else {
         dockStatus.classList.remove('hidden');
         dockStatus.textContent = activePlayer
