@@ -499,16 +499,16 @@
            <span id="game-pot-label" class="text-xs text-slate-400 font-semibold">POT:</span>
             <span id="game-pot-amount" class="font-mono-code font-extrabold text-amber-300 text-sm sm:text-base">0</span>
           </div>
-          <div class="hidden sm:flex items-center gap-1.5 text-xs text-slate-400">
+<div class="hidden sm:flex items-center gap-1.5 text-xs text-slate-400">
             <span>Akt. Einsatz:</span>
             <span id="game-current-bet" class="font-mono-code font-bold text-white">0</span>
-			  <button id="btn-open-my-drink" type="button" class="hidden px-3 py-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-100 text-xs font-bold transition">
+          </div>
+          <button id="btn-open-my-drink" type="button" class="hidden px-3 py-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-100 text-xs font-bold transition">
             🍺 Getränk / Abtrinken
           </button>
-			  <button id="btn-open-drink-stats-bar" type="button" class="hidden px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-bold transition">
+          <button id="btn-open-drink-stats-bar" type="button" class="hidden px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-bold transition">
             📊 Übersicht
           </button>
-          </div>
         </div>
       </div>
 
@@ -4562,12 +4562,6 @@ function renderLobby() {
           : 'Warte auf nächste Aktion...';
       }
     }
-Schritt 6: Klick-Funktionen für das neue Fenster verbinden (JavaScript)
-Drücke Strg + F und suche nach: // Startup Check & Optional URL
-
-Füge direkt darüber diesen Block ein:
-
-JavaScript
     const myDrinkModal = document.getElementById('my-drink-modal');
     document.getElementById('btn-open-my-drink').addEventListener('click', openMyDrinkModal);
     document.getElementById('btn-open-my-drink-dock').addEventListener('click', openMyDrinkModal);
