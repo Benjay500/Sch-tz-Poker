@@ -1325,69 +1325,63 @@
         ]
       };
     }
-
 const DRINK_TYPES = {
       beer: {
         key: 'beer',
         name: 'Bier',
-        abv: '5%',
+        abv: '4,5–5,5 %',
         icon: '🍺',
         unitSingular: 'Schluck',
         unitPlural: 'Schlücke',
-        factor: 1,
-        desc: '1:1 Basis'
+        factor: 1
       },
       mix: {
         key: 'mix',
         name: 'Mische / Cocktail',
-        abv: '10%',
+        abv: '8–15 %',
         icon: '🍹',
         unitSingular: 'Schluck',
         unitPlural: 'Schlücke',
-        factor: 2,
-        desc: '2 = 1 Schluck'
+        factor: 2
       },
       white_wine: {
         key: 'white_wine',
         name: 'Weißwein',
-        abv: '12%',
+        abv: '10–13,5 %',
         icon: '🥂',
         unitSingular: 'Schluck',
         unitPlural: 'Schlücke',
-        factor: 2.4,
-        desc: '2,4 = 1 Schluck'
+        factor: 2.4
       },
       red_wine: {
         key: 'red_wine',
         name: 'Rotwein',
-        abv: '15%',
+        abv: '12,5–15 %',
         icon: '🍷',
         unitSingular: 'Schluck',
         unitPlural: 'Schlücke',
-        factor: 3,
-        desc: '3 = 1 Schluck'
+        factor: 2.8
       },
       liqueur_shot: {
         key: 'liqueur_shot',
         name: 'Likör-Shot (2 cl)',
-        abv: '18–25%',
+        abv: '15–25 %',
         icon: '🥃',
         unitSingular: 'Shot',
         unitPlural: 'Shots',
-        factor: 4,
-        desc: '4 = 1 Shot'
+        factor: 4
       },
       spirit_shot: {
         key: 'spirit_shot',
         name: 'Spirituose (2 cl)',
-        abv: '30%+',
+        abv: '32–45 %',
         icon: '🔥',
         unitSingular: 'Shot',
         unitPlural: 'Shots',
-        factor: 7,
-        desc: '7 = 1 Shot'
+        factor: 7.5
       }
     };
+
     const DRINK_ORDER = ['beer', 'mix', 'white_wine', 'red_wine', 'liqueur_shot', 'spirit_shot'];
 
     function isDrinkMode(state = roomState) {
@@ -3777,7 +3771,6 @@ function renderLobby() {
                   <span class="font-bold text-xs truncate">${d.icon} ${escapeHtml(d.name)}</span>
                   <span class="text-[10px] font-mono-code text-amber-300/90 shrink-0">${d.abv}</span>
                 </div>
-                <div class="text-[10px] ${selected ? 'text-amber-200/80' : 'text-slate-500'} mt-0.5">${escapeHtml(d.desc)}</div>
               </button>
             `;
           }).join('');
