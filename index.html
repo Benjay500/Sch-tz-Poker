@@ -922,7 +922,25 @@
       </div>
     </div>
   </div>
-	
+	<!-- ===================================================================== -->
+  <!-- NON-ALCOHOLIC KICK MODAL                                              -->
+  <!-- ===================================================================== -->
+  <div id="non-alcoholic-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#071610] border-2 border-rose-500/60 rounded-3xl max-w-md w-full p-6 shadow-2xl text-center space-y-4">
+      <div class="text-5xl">🚫🥤</div>
+      <h3 class="font-serif-casino text-2xl font-black text-rose-300">Rauswurf aus der Lobby!</h3>
+      <p class="text-xs sm:text-sm text-slate-300">
+        Alkoholfrei im Trinkspiel-Modus? Das geht hier leider gar nicht!
+      </p>
+      <blockquote class="bg-slate-900/90 border border-amber-500/35 rounded-2xl p-4 space-y-2">
+        <p id="non-alc-quote-text" class="text-base sm:text-lg font-bold text-amber-200 italic leading-snug"></p>
+        <footer id="non-alc-quote-source" class="text-xs text-slate-400 font-semibold"></footer>
+      </blockquote>
+      <button id="btn-close-non-alc" type="button" class="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-extrabold text-sm shadow-lg transition active:scale-95">
+        Okay, ich hol mir was Richtiges 🍺
+      </button>
+    </div>
+  </div>
   <!-- ===================================================================== -->
   <!-- APPLICATION JAVASCRIPT                                                -->
   <!-- ===================================================================== -->
@@ -1524,7 +1542,74 @@ const DRINK_TYPES = {
     };
 
     const DRINK_ORDER = ['beer', 'mix', 'white_wine', 'red_wine', 'liqueur_shot', 'spirit_shot'];
+const RADLER_VIDEO_URL = 'https://www.youtube.com/watch?v=uLi_G5oGKQc&autoplay=1';
 
+    const NON_ALCOHOLIC_QUOTES = [
+      {
+        text: '„Kein Alkohol ist auch keine Lösung!“',
+        source: '— Die Toten Hosen (Kein Alkohol (ist auch keine Lösung)!)'
+      },
+      {
+        text: '„Saufen, morgens, mittags, abends – ich will saufen!“',
+        source: '— Ingo ohne Flamingo (Saufen – morgens, mittags, abends)'
+      },
+      {
+        text: '„Geh mal Bier hol\'n, du wirst schon wieder hässlich!“',
+        source: '— Mickie Krause (Geh mal Bier hol\'n)'
+      },
+      {
+        text: '„Scheiss drauf! Malle ist nur einmal im Jahr!“',
+        source: '— Peter Wackel (Scheiss drauf!)'
+      },
+      {
+        text: '„Auf den Alkohol: die Ursache und die Lösung aller Lebensprobleme!“',
+        source: '— Homer Simpson (Die Simpsons)'
+      },
+      {
+        text: '„Aber warum ist der Rum weg?“',
+        source: '— Captain Jack Sparrow (Fluch der Karibik)'
+      }
+    ];
+
+    const TROLL_DRINKS = [
+      { key: 'radler', name: 'Radler', abv: '2–3 %', icon: '🍋' },
+      { key: 'non_alcoholic', name: 'Alkoholfrei', abv: '0 %', icon: '🥤' }
+    ];
+
+    function closeNonAlcoholicModal() {
+      document.getElementById('non-alcoholic-modal').classList.add('hidden');
+    }
+
+    function triggerTrollDrinkKick(trollKey) {
+      closeMyDrinkModal();
+      closeDrinkStatsModal();
+
+      if (trollKey === 'radler') {
+        if (appMode === 'ws-client') {
+          sendChat('🍋 Hat Radler gewählt und wurde direkt aus der Lobby geworfen!');
+        }
+        setTimeout(() => {
+          leaveRoom(false);
+          setTimeout(() => {
+            window.location.href = RADLER_VIDEO_URL;
+          }, 150);
+        }, appMode === 'ws-client' ? 120 : 0);
+        return;
+      }
+
+      if (trollKey === 'non_alcoholic') {
+        if (appMode === 'ws-client') {
+          sendChat('🥤 Hat Alkoholfrei gewählt und wurde direkt aus der Lobby geworfen!');
+        }
+        const quote = NON_ALCOHOLIC_QUOTES[Math.floor(Math.random() * NON_ALCOHOLIC_QUOTES.length)];
+        setTimeout(() => {
+          leaveRoom(false);
+          document.getElementById('non-alc-quote-text').textContent = quote.text;
+          document.getElementById('non-alc-quote-source').textContent = quote.source;
+          document.getElementById('non-alcoholic-modal').classList.remove('hidden');
+        }, appMode === 'ws-client' ? 120 : 0);
+      }
+    }
    function round2(n) {
       return Math.round((Number(n) || 0) * 100) / 100;
     }
@@ -4349,7 +4434,7 @@ function renderLobby() {
       if (pickerWrap && pickerEl) {
         pickerWrap.classList.toggle('hidden', !drinkMode);
         if (drinkMode) {
-          pickerEl.innerHTML = DRINK_ORDER.map(key => {
+         pickerEl.innerHTML = DRINK_ORDER.map(key => {
             const d = DRINK_TYPES[key];
             const selected = myDrinkKey === key;
             return `
@@ -4364,10 +4449,20 @@ function renderLobby() {
                 </div>
               </button>
             `;
-          }).join('');
+          }).join('') + TROLL_DRINKS.map(td => `
+            <button type="button" data-troll-drink="${td.key}" class="btn-troll-drink text-left px-3 py-2 rounded-xl border transition cursor-pointer bg-[#040b08] border-slate-800 text-slate-300 hover:border-slate-600">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-bold text-xs truncate">${td.icon} ${escapeHtml(td.name)}</span>
+                <span class="text-[10px] font-mono-code text-amber-300/90 shrink-0">${td.abv}</span>
+              </div>
+            </button>
+          `).join('');
 
           pickerEl.querySelectorAll('.btn-drink-choice').forEach(btn => {
             btn.addEventListener('click', () => sendDrinkType(btn.dataset.drink));
+          });
+          pickerEl.querySelectorAll('.btn-troll-drink').forEach(btn => {
+            btn.addEventListener('click', () => triggerTrollDrinkKick(btn.dataset.trollDrink));
           });
         }
       }
@@ -5224,6 +5319,11 @@ document.getElementById('btn-mode-drinks').addEventListener('click', () => {
     });
 
     // Startup Check & Optional URL ?code= Prefill + Gespeicherten Code laden
+	  const nonAlcModal = document.getElementById('non-alcoholic-modal');
+    document.getElementById('btn-close-non-alc').addEventListener('click', closeNonAlcoholicModal);
+    nonAlcModal.addEventListener('click', (e) => {
+      if (e.target === nonAlcModal) closeNonAlcoholicModal();
+    });
     window.addEventListener('load', () => {
       try {
         const params = new URLSearchParams(window.location.search);
