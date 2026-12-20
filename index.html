@@ -2681,7 +2681,11 @@ if (!existing) {
           showToast(msg.message || 'Beitritt abgelehnt.', 'error');
           return;
         }
-
+		if (msg.type === 'KICKED') {
+          showToast(msg.message || 'Du wurdest vom Host aus der Lobby entfernt.', 'error');
+          leaveRoom(true);
+          return;
+        }
         if (msg.type === 'STATE_UPDATE' && msg.state) {
           if (joinTimeoutId) {
             clearTimeout(joinTimeoutId);
@@ -2915,9 +2919,25 @@ if (!existing) {
       return true;
     }
 
-    function removeBot(botId) {
+function kickPlayer(playerId) {
       if (!isAuthority() || !roomState || roomState.status !== 'lobby') return;
-      roomState.players = roomState.players.filter(p => p.id !== botId);
+      if (playerId === roomState.hostId) return;
+      const target = roomState.players.find(p => p.id === playerId);
+      if (!target) return;
+      if (!target.isBot && !confirm(`${target.name} wirklich aus der Lobby werfen?`)) return;
+
+      roomState.players = roomState.players.filter(p => p.id !== playerId);
+      if (!target.isBot) {
+        if (appMode === 'ws-host' && mqttClient && mqttClient.connected) {
+          publishJson(topicToClient(roomCode, playerId), {
+            type: 'KICKED',
+            message: 'Du wurdest vom Host aus der Lobby entfernt.'
+          }, 1);
+        }
+        connectedClientIds.delete(playerId);
+        clientLastSeen.delete(playerId);
+        addSystemChat(`👢 ${target.name} wurde vom Host aus der Lobby geworfen.`);
+      }
       broadcastState();
     }
 
@@ -4133,15 +4153,14 @@ function renderLobby() {
                 </div>
               </div>
             </div>
-            ${host && p.isBot ? `<button data-remove-bot="${p.id}" class="btn-rm-bot px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-bold">✕</button>` : ''}
+${host && !isHostPlayer ? `<button data-kick-player="${p.id}" class="btn-kick-player px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-bold" title="${p.isBot ? 'Bot entfernen' : 'Spieler rauswerfen'}">✕</button>` : ''}
           </div>
         `;
       }).join('');
 
-      listEl.querySelectorAll('.btn-rm-bot').forEach(btn => {
-        btn.addEventListener('click', () => removeBot(btn.dataset.removeBot));
+      listEl.querySelectorAll('.btn-kick-player').forEach(btn => {
+        btn.addEventListener('click', () => kickPlayer(btn.dataset.kickPlayer));
       });
-
       // Categories Pills
       const catWrap = document.getElementById('lobby-categories');
       catWrap.innerHTML = CATEGORIES.map(cat => {
