@@ -292,7 +292,19 @@
       <div id="network-missing-banner" class="hidden max-w-2xl mx-auto bg-rose-950/80 border border-rose-500/40 rounded-2xl p-4 text-sm text-rose-200 text-center">
         ⚠️ <strong>Online-Verbindungsbibliothek konnte nicht geladen werden</strong> (keine Internetverbindung oder CDN blockiert). Online-Multiplayer ist aktuell nicht verfügbar – du kannst aber den <strong>Solo-Modus</strong> nutzen.
       </div>
-
+<!-- Rejoin Last Session Banner (erscheint nach Absturz / Neuladen während einer Runde) -->
+      <div id="rejoin-session-banner" class="hidden max-w-2xl mx-auto bg-emerald-950/90 border-2 border-emerald-400/60 rounded-2xl p-4 sm:p-5 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div class="text-center sm:text-left">
+          <div class="text-xs uppercase tracking-wider font-extrabold text-emerald-300">🔄 Gerade aus einer Runde geflogen?</div>
+          <div id="rejoin-session-text" class="text-sm sm:text-base font-bold text-white mt-0.5">Tisch ------</div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="btn-rejoin-session" type="button" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold text-sm shadow-lg transition active:scale-95">
+            ▶ Wieder beitreten
+          </button>
+          <button id="btn-dismiss-rejoin" type="button" class="w-9 h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 font-bold text-sm" title="Ausblenden">✕</button>
+        </div>
+      </div>
       <!-- Player Name Input -->
       <div class="max-w-md mx-auto bg-slate-900/70 border border-amber-500/25 rounded-2xl p-5 shadow-xl backdrop-blur">
         <label for="input-player-name" class="block text-xs font-bold uppercase tracking-wider text-amber-300/90 mb-2">
@@ -332,7 +344,8 @@
             </p>
             <input id="input-room-code" type="text" maxlength="6" placeholder="E7P9XM"
               class="w-full px-4 py-3 mb-4 rounded-xl bg-[#040b08] border border-slate-700 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20 outline-none text-center font-mono-code text-xl font-bold tracking-[0.25em] uppercase text-emerald-300 placeholder-slate-600 transition" />
-          </div>
+          <p id="last-code-hint" class="hidden text-[11px] text-emerald-300/80 text-center -mt-2 mb-3 font-medium"></p>
+		  </div>
           <button id="btn-join-room" class="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold shadow-lg shadow-emerald-500/20 transition transform active:scale-[0.98] disabled:opacity-50">
             Tisch beitreten
           </button>
@@ -2720,10 +2733,24 @@ if (!existing) {
         return;
       }
 
-      if (msg.type === 'SYNC_REQ') {
-        if (roomState.players.some(p => p.id === playerId)) {
+if (msg.type === 'SYNC_REQ') {
+        const existing = roomState.players.find(p => p.id === playerId);
+        if (existing) {
           connectedClientIds.add(playerId);
-          sendStateToPlayer(playerId);
+          if (existing.disconnected) {
+            existing.disconnected = false;
+            existing.out = isDrinkMode() ? false : (existing.chips <= 0);
+            if (roomState.status === 'playing' && roomState.game && roomState.game.phase !== 'showdown') {
+              existing.folded = true;
+              existing.lastAction = 'Wieder da (nächste Runde)';
+            } else {
+              existing.lastAction = '';
+            }
+            addSystemChat(`🔄 ${existing.name} ist wieder verbunden!`);
+            broadcastState();
+          } else {
+            sendStateToPlayer(playerId);
+          }
         }
         return;
       }
@@ -2748,7 +2775,77 @@ if (!existing) {
         handlePlayerLeave(playerId);
       }
     }
+// --- SPEICHERN DES LETZTEN CODES & WIEDEREINSTIEG ---
+    const STORAGE_KEY_SESSION = 'schaetzpoker_last_session_v1';
+    const SESSION_MAX_AGE_MS = 4 * 60 * 60 * 1000; // 4 Stunden
 
+    function loadSavedSession() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_SESSION);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        return data && typeof data === 'object' ? data : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function saveLastSession({ code, name, active }) {
+      try {
+        const prev = loadSavedSession() || {};
+        localStorage.setItem(STORAGE_KEY_SESSION, JSON.stringify({
+          code: (code || prev.code || '').toUpperCase().slice(0, 6),
+          name: (name || prev.name || '').slice(0, 18),
+          active: Boolean(active),
+          ts: Date.now()
+        }));
+      } catch (e) {}
+    }
+
+    function clearActiveSessionFlag() {
+      try {
+        const prev = loadSavedSession();
+        if (!prev) return;
+        localStorage.setItem(STORAGE_KEY_SESSION, JSON.stringify({
+          ...prev,
+          active: false
+        }));
+      } catch (e) {}
+    }
+
+    function updateHomeSessionUI() {
+      const saved = loadSavedSession();
+      const nameInput = document.getElementById('input-player-name');
+      const codeInput = document.getElementById('input-room-code');
+      const hintEl = document.getElementById('last-code-hint');
+      const banner = document.getElementById('rejoin-session-banner');
+      const textEl = document.getElementById('rejoin-session-text');
+
+      if (saved?.name && nameInput && !nameInput.value.trim()) {
+        nameInput.value = saved.name;
+      }
+      if (saved?.code && codeInput && !codeInput.value.trim()) {
+        codeInput.value = saved.code;
+      }
+      if (hintEl) {
+        if (saved?.code) {
+          hintEl.textContent = `💾 Zuletzt genutzter Code: ${saved.code}`;
+          hintEl.classList.remove('hidden');
+        } else {
+          hintEl.classList.add('hidden');
+        }
+      }
+      if (banner && textEl) {
+        const canRejoin = Boolean(
+          saved && saved.active && saved.code && saved.code.length === 6 &&
+          (Date.now() - (saved.ts || 0) < SESSION_MAX_AGE_MS)
+        );
+        banner.classList.toggle('hidden', !canRejoin);
+        if (canRejoin) {
+          textEl.textContent = `Tisch ${saved.code} (als ${saved.name || 'Gastspieler'})`;
+        }
+      }
+    }
     // --- CLIENT: Online-Tisch per Code über WSS beitreten ---
     async function joinOnlineRoom() {
       if (typeof mqtt === 'undefined') {
@@ -2842,6 +2939,7 @@ if (!existing) {
             setConnectionBadge('client');
             startHeartbeat();
             showToast(`Verbunden mit Tisch ${roomCode}!`, 'success');
+			saveLastSession({ code: roomCode, name: myPlayerName, active: true });
           }
           if (typeof msg.seq === 'number') {
             if (msg.seq < lastReceivedSeq && msg.seq !== 1) return;
@@ -2956,6 +3054,8 @@ if (!existing) {
       setHomeButtonsDisabled(false);
       closeChat();
       showView('view-home');
+	  clearActiveSessionFlag();
+      updateHomeSessionUI();
     }
 
     // =========================================================================
@@ -5100,7 +5200,21 @@ document.getElementById('raise-slider').addEventListener('input', (e) => {
       if (e.target === drinkStatsModal) closeDrinkStatsModal();
     });
 	  
-    // Startup Check & Optional URL ?code= Prefill
+// Rejoin-Banner Buttons
+    document.getElementById('btn-rejoin-session').addEventListener('click', () => {
+      const saved = loadSavedSession();
+      if (!saved || !saved.code) return;
+      document.getElementById('input-player-name').value = saved.name || '';
+      document.getElementById('input-room-code').value = saved.code;
+      joinOnlineRoom();
+    });
+
+    document.getElementById('btn-dismiss-rejoin').addEventListener('click', () => {
+      clearActiveSessionFlag();
+      updateHomeSessionUI();
+    });
+
+    // Startup Check & Optional URL ?code= Prefill + Gespeicherten Code laden
     window.addEventListener('load', () => {
       try {
         const params = new URLSearchParams(window.location.search);
@@ -5109,6 +5223,8 @@ document.getElementById('raise-slider').addEventListener('input', (e) => {
           document.getElementById('input-room-code').value = codeParam.toUpperCase();
         }
       } catch (e) {}
+
+      updateHomeSessionUI();
 
       setTimeout(() => {
         if (typeof mqtt === 'undefined') {
